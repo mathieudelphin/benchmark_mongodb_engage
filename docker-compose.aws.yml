@@ -1,0 +1,12 @@
+services:
+  demo-app:
+    build: .
+    container_name: nexthink-engage-demo-app
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DEMO_DB: ${DEMO_DB:-engage_campaigns_demo}
+    ports:
+      - "8080:8080"
+    restart: unless-stopped

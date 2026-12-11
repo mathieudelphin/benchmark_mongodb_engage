@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>Nexthink Engage / Spark — MongoDB Atlas Technical Feasibility Workshop</title>
+  <link rel="stylesheet" href="/static/styles.css?v=11">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+  <div id="status-announcer" class="visually-hidden" aria-live="polite"></div>
+
+  <header class="top-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none">
+            <path d="M12 2C12 2 6.5 8.2 6.5 14.2C6.5 18.2 9.1 20.6 11.4 21.4L12 22L12.6 21.4C14.9 20.6 17.5 18.2 17.5 14.2C17.5 8.2 12 2 12 2Z" fill="#00ED64"/>
+            <path d="M12 5.2V21.5" stroke="#001E2B" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <div>
+          <h1>Nexthink Engage / Spark — MongoDB Atlas Workshop</h1>
+          <p class="subtitle">Burst &amp; SLA Limit Lab (M30 &rarr; M40 &rarr; M50) &bull; Index RAM &bull; Bulk Upserts</p>
+        </div>
+      </div>
+
+      <div class="cluster-status-bar">
+        <span id="conn-mode-badge" class="pill pill-neutral">Connecting...</span>
+        <span id="conn-topology-badge" class="pill pill-outline">topology: --</span>
+        <code id="conn-uri-display" class="masked-uri" aria-label="Sanitized MongoDB connection URI">--</code>
+        <button type="button" id="btn-test-conn-top" class="btn btn-primary btn-sm">Test Connection</button>
+        <button type="button" id="btn-refresh-overview" class="btn btn-secondary btn-sm">Refresh</button>
+      </div>
+    </div>
+
+    <div class="tablist-bar">
+      <div role="tablist" aria-label="Workshop sections" class="tablist">
+        <button type="button" role="tab" id="tab-btn-scope" aria-selected="true" data-tab="scope">
+          1. Benchmark Scope
+        </button>
+        <button type="button" role="tab" id="tab-btn-burst" aria-selected="false" tabindex="-1" data-tab="burst">
+          2. Live Benchmark
+        </button>
+        <button type="button" role="tab" id="tab-btn-scenarios" aria-selected="false" tabindex="-1" data-tab="scenarios">
+          3. Core Proofs (3)
+        </button>
+        <button type="button" role="tab" id="tab-btn-overview" aria-selected="false" tabindex="-1" data-tab="overview">
+          4. Cluster &amp; Seeder
+        </button>
+        <button type="button" role="tab" id="tab-btn-results" aria-selected="false" tabindex="-1" data-tab="results">
+          5. Recorded Results (<span id="results-tab-count">0</span>)
+        </button>
+        <button type="button" role="tab" id="tab-btn-recap" aria-selected="false" tabindex="-1" data-tab="recap">
+          6. Sizing &amp; Recap
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="main-container" tabindex="-1">
+    <!-- TAB 1: BENCHMARK SCOPE (CUSTOMER INTRO) -->
+    <section id="panel-scope" role="tabpanel" aria-labelledby="tab-btn-scope" class="tab-panel">
+      <div class="panel-inner">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>What This Live Benchmark Tests</h2>
+              <p class="card-desc">Simulating Nexthink&rsquo;s real Engage / Spark workload to find each cluster tier&rsquo;s write-burst limit (<strong>M30 &rarr; M40 &rarr; M50</strong>) without breaking read SLAs.</p>
+            </div>
+            <button type="button" id="btn-go-benchmark" class="btn btn-primary">Open Live Benchmark &rarr;</button>
+          </div>
+
+          <div class="scope-grid">
+            <article class="scope-card">
+              <span class="scope-step">01 &middot; DATASET &amp; INDEX</span>
+              <h3>1-Year Hot Operational Store</h3>
+              <p>Runs against <strong id="scope-doc-count">250,000+</strong> seeded <code>user_campaigns</code> documents (<strong id="scope-avg-bytes">~788 B</strong> avg) with the ESR compound index <code>{ tenantId, userId, createdAt, _id }</code>.</p>
+            </article>
+
+            <article class="scope-card">
+              <span class="scope-step">02 &middot; CONCURRENT WRITES</span>
+              <h3>Urgent Campaign Wave</h3>
+              <p>Writer threads push batched <code>bulkWrite (ordered: false, w: &quot;majority&quot;)</code> operations with <strong>15% duplicate Kafka replays</strong> at 2,000 to 8,000+ writes/sec.</p>
+            </article>
+
+            <article class="scope-card">
+              <span class="scope-step">03 &middot; SIMULTANEOUS READS</span>
+              <h3>Live Spark User SLAs</h3>
+              <p>Running at the exact same time as writes: <strong>70%</strong> 1-year Inbox List queries (target <code>&lt;200 ms p95</code>) and <strong>30%</strong> Single-Campaign opens (target <code>&lt;100 ms p95</code>).</p>
+            </article>
+
+            <article class="scope-card">
+              <span class="scope-step">04 &middot; NETWORK TRANSPARENCY</span>
+              <h3>Laptop Latency vs. Real DB Time</h3>
+              <p>Measures minimum wire ping RTT at test start so we can display both <strong>raw client latency</strong> and <strong>estimated in-region MongoDB time</strong>.</p>
+            </article>
+          </div>
+
+          <div class="scope-footer-bar">
+            <span><strong>Goal:</strong> Confirm M30 handles paced 2&ndash;5 min pushes cleanly, and measure where M30 / M40 / M50 reach their limit under 5,000+ w/s bursts.</span>
+            <button type="button" id="btn-go-benchmark-bottom" class="btn btn-primary">Start Benchmark &rarr;</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Under the Hood: Live Indexes &amp; Sample Document Written</h2>
+              <p class="card-desc">Exact indexes active on <code>user_campaigns</code> and the BSON document written during each burst wave.</p>
+            </div>
+          </div>
+
+          <div class="scope-tech-grid">
+            <div class="scope-tech-box">
+              <h3>Active Indexes on <code>user_campaigns</code></h3>
+              <div id="scope-indexes-list" class="scope-idx-list">
+                <p class="muted">Loading live indexes...</p>
+              </div>
+              <p class="scope-tech-note">Burst reads use <code>idx_esr_recommended</code> (<code>{ tenantId, userId, createdAt, _id }</code>). Variant indexes stay loaded for Tab 3 A/B/C proofs.</p>
+            </div>
+
+            <div class="scope-tech-box">
+              <h3>Sample Document Written (<code>~725&ndash;788 B</code> BSON)</h3>
+              <pre class="scope-json-pre"><code>{
+  "_id": UUID("..."),              // BinData(4) request id
+  "tenantId": UUID("..."),         // BinData(4)
+  "userId": 100042,                // int
+  "campaignId": UUID("..."),       // + definitionVersion: 7
+  "state": "TARGETED",             // or ANSWERED / DECLINED / CANCELED / RETIRED
+  "stateDetails": "OFFLINE",
+  "createdAt": ISODate("..."),
+  "expirationTimestamp": ISODate("..."),
+  "ttlDeleteAt": ISODate("..."),   // +0-24h TTL window
+  "updateTime": ISODate("..."),    // monotonic status guard
+  "answersUpdateTime": ISODate("..."),
+  "answers": [{ "questionId": "...", "optionIds": ["15hrs_"], "comment": null }],
+  "lastSource": "status"           // or "answer"
+}</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: LIVE BENCHMARK (RESULTS-FIRST, ZERO SCROLL) -->
+    <section id="panel-burst" role="tabpanel" aria-labelledby="tab-btn-burst" class="tab-panel" hidden>
+      <div class="panel-inner">
+        <form id="burst-config-form" class="card compact-control-card">
+          <div class="compact-top-row">
+            <div id="burst-presets-grid" class="preset-pills" role="group" aria-label="Burst tier profiles"></div>
+
+            <div class="compact-actions">
+              <label class="visually-hidden" for="cfg-cluster-tier">Cluster Tier</label>
+              <select id="cfg-cluster-tier" name="cluster_tier" class="compact-select" title="Cluster tier recorded in results">
+                <option value="Atlas M30" selected>Atlas M30</option>
+                <option value="Atlas M40">Atlas M40</option>
+                <option value="Atlas M50">Atlas M50</option>
+                <option value="Atlas M60">Atlas M60</option>
+                <option value="Local MongoDB">Local MongoDB</option>
+              </select>
+              <button type="submit" id="btn-burst-start" class="btn btn-primary">Start Burst</button>
+              <button type="button" id="btn-burst-stop" class="btn btn-danger" disabled>Stop</button>
+              <button type="button" id="btn-burst-cleanup" class="btn btn-secondary" title="Delete synthetic burst documents">Cleanup</button>
+              <span id="burst-state-pill" class="pill pill-neutral">IDLE</span>
+            </div>
+          </div>
+
+          <details class="advanced-params compact-adv">
+            <summary>Advanced Parameters &amp; Custom Label</summary>
+            <div class="form-grid" style="margin-top: 10px;">
+              <div class="field">
+                <label for="cfg-test-label">Test Label</label>
+                <input id="cfg-test-label" name="test_label" type="text" value="Paced Wave">
+              </div>
+              <div class="field">
+                <label for="cfg-total-writes">Total Writes</label>
+                <input id="cfg-total-writes" name="total_writes" type="number" min="1000" max="500000" step="1000" value="150000" required>
+              </div>
+              <div class="field">
+                <label for="cfg-target-rate">Target Rate (w/s)</label>
+                <input id="cfg-target-rate" name="target_rate_wps" type="number" min="100" max="15000" step="100" value="2000" required>
+              </div>
+              <div class="field">
+                <label for="cfg-batch-size">Batch Size</label>
+                <input id="cfg-batch-size" name="batch_size" type="number" min="50" max="2000" step="50" value="500" required>
+              </div>
+              <div class="field">
+                <label for="cfg-writers">Writer Workers</label>
+                <input id="cfg-writers" name="writer_workers" type="number" min="1" max="64" value="12" required>
+              </div>
+              <div class="field">
+                <label for="cfg-readers">Reader Workers</label>
+                <input id="cfg-readers" name="reader_workers" type="number" min="1" max="64" value="8" required>
+              </div>
+              <div class="field">
+                <label for="cfg-list-ratio">List Read Ratio (0&ndash;1)</label>
+                <input id="cfg-list-ratio" name="read_list_ratio" type="number" min="0" max="1" step="0.05" value="0.70" required>
+              </div>
+              <div class="field">
+                <label for="cfg-dup-ratio">Duplicate Replay Ratio (0&ndash;0.5)</label>
+                <input id="cfg-dup-ratio" name="duplicate_ratio" type="number" min="0" max="0.5" step="0.05" value="0.15" required>
+              </div>
+              <div class="field">
+                <label for="cfg-write-concern">Write Concern</label>
+                <select id="cfg-write-concern" name="write_concern">
+                  <option value="majority" selected>majority</option>
+                  <option value="1">1</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="cfg-tenant-id">Burst Tenant ID</label>
+                <input id="cfg-tenant-id" name="tenant_id" type="text" value="tenant_burst" required>
+              </div>
+            </div>
+          </details>
+        </form>
+
+        <div class="sla-verdict-banner" id="burst-verdict-banner">
+          <div class="verdict-left">
+            <span class="verdict-label">SLA &amp; Tier Assessment</span>
+            <strong id="burst-tier-assessment">Idle — pick a profile above and click Start Burst</strong>
+            <span id="burst-plain-summary" class="verdict-plain-summary"></span>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.82rem;cursor:pointer;color:var(--text-muted);">
+              <input type="checkbox" id="chk-subtract-rtt" checked>
+              <span id="lbl-subtract-rtt">Subtract network RTT (Est. DB time)</span>
+            </label>
+            <span id="burst-overall-sla-pill" class="pill pill-neutral">SLA: --</span>
+          </div>
+        </div>
+
+        <div class="kpi-grid burst-kpi-grid-4">
+          <article class="kpi-card">
+            <span class="kpi-label">Throughput (Current / Avg)</span>
+            <strong class="kpi-value"><span id="burst-cur-wps">0</span> <small>/ <span id="burst-avg-wps">0</span> w/s</small></strong>
+            <span class="kpi-sub">Elapsed: <span id="burst-elapsed">0.0s</span></span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">Writes &amp; Errors</span>
+            <strong class="kpi-value" id="burst-writes-done">0 / 0</strong>
+            <div class="progress-track" aria-hidden="true">
+              <div id="burst-progress-bar" class="progress-fill" style="width: 0%"></div>
+            </div>
+            <span class="kpi-sub">Errors: <strong id="burst-errors">0</strong></span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">List SLA (&lt; 200 ms p95)</span>
+            <strong class="kpi-value" id="burst-list-p95">-- ms</strong>
+            <span class="kpi-sub" id="burst-list-detail">p50: -- | p99: -- | n=0</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">Detail SLA (&lt; 100 ms p95)</span>
+            <strong class="kpi-value" id="burst-detail-p95">-- ms</strong>
+            <span class="kpi-sub" id="burst-detail-detail">p50: -- | p99: -- | n=0</span>
+          </article>
+        </div>
+
+        <div class="card chart-card">
+          <div class="card-header">
+            <div>
+              <h2>Live Throughput (w/s) vs Concurrent Read p95 Latency (ms)</h2>
+              <p class="card-desc">1-second rolling telemetry. Dashed lines mark 200 ms List SLA and 100 ms Detail SLA ceilings.</p>
+            </div>
+            <div class="chart-legend" aria-hidden="true">
+              <span class="legend-item"><i class="swatch swatch-green"></i>Writes/sec</span>
+              <span class="legend-item"><i class="swatch swatch-blue"></i>List p95 (ms)</span>
+              <span class="legend-item"><i class="swatch swatch-purple"></i>Detail p95 (ms)</span>
+              <span class="legend-item"><i class="swatch swatch-amber"></i>200ms List SLA</span>
+              <span class="legend-item"><i class="swatch swatch-red"></i>100ms Detail SLA</span>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="burst-chart" width="960" height="270" aria-label="Live throughput and read latency chart"></canvas>
+          </div>
+          <p id="burst-chart-summary" class="chart-a11y-summary">No burst telemetry recorded yet.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CORE PROOFS (3 FOCUSED BENCHMARKS) -->
+    <section id="panel-scenarios" role="tabpanel" aria-labelledby="tab-btn-scenarios" class="tab-panel" hidden>
+      <div class="panel-inner">
+        <div class="card toolbar-card">
+          <div class="toolbar-top">
+            <div>
+              <h2>Core Architecture Proofs (3)</h2>
+              <p class="card-desc">Each test isolates one real Nexthink design question and gives a clear pass/fail result and takeaway.</p>
+            </div>
+            <div class="toolbar-actions">
+              <span id="run-all-summary" class="pill pill-neutral">Not run yet</span>
+              <button type="button" id="btn-run-all-scenarios" class="btn btn-primary">
+                Run All 3 Proofs
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div id="scorecard-card" class="card scorecard-card" hidden>
+          <div class="card-header">
+            <div>
+              <h2>Proof Summary</h2>
+              <p class="card-desc">Live conclusions from executed tests on the connected cluster.</p>
+            </div>
+          </div>
+          <div class="table-wrapper">
+            <table id="tbl-scorecard">
+              <thead>
+                <tr>
+                  <th scope="col">Test &amp; Focus</th>
+                  <th scope="col">Problem Solved</th>
+                  <th scope="col">Verdict</th>
+                  <th scope="col">Conclusion</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-scorecard"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="scenarios-list" class="scenarios-grid">
+          <p class="muted">Loading core proofs...</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: CLUSTER & SEEDER -->
+    <section id="panel-overview" role="tabpanel" aria-labelledby="tab-btn-overview" class="tab-panel" hidden>
+      <div class="panel-inner">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Cluster Connection (from <code>demo/.env</code>)</h2>
+              <p class="card-desc">Uses <code>MONGODB_URI</code> from <code>demo/.env</code>. Click <strong>Test Connection</strong> to reload <code>.env</code> and verify live ping latency &amp; cluster status.</p>
+            </div>
+            <span id="conn-form-pill" class="pill pill-neutral">Ready</span>
+          </div>
+          <div class="button-row">
+            <button type="button" id="btn-conn-test" class="btn btn-primary">Test Connection</button>
+          </div>
+          <div id="conn-result-box" class="result-banner" hidden></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Live Demo Dataset &amp; Seeder</h2>
+              <p class="card-desc">Real-time collection counts from the active cluster. After pointing <code>demo/.env</code> at a fresh Atlas M30/M40/M50 cluster, click <strong>Seed 250k</strong> before running the benchmark.</p>
+            </div>
+            <span id="seed-status-pill" class="pill pill-green">Ready</span>
+          </div>
+          <div class="kpi-grid">
+            <article class="kpi-card">
+              <span class="kpi-label">user_campaigns</span>
+              <strong class="kpi-value" id="kpi-uc-count">--</strong>
+              <span class="kpi-sub">Operational campaign inbox docs</span>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">campaign_definitions</span>
+              <strong class="kpi-value" id="kpi-cd-count">--</strong>
+              <span class="kpi-sub">Immutable versioned payloads</span>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">user_hydration</span>
+              <strong class="kpi-value" id="kpi-uh-count">--</strong>
+              <span class="kpi-sub">Per-user backfill state</span>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Avg BSON Doc Size</span>
+              <strong class="kpi-value" id="kpi-avg-bytes">--</strong>
+              <span class="kpi-sub">Live average in WiredTiger</span>
+            </article>
+          </div>
+          <div class="button-row" style="margin-top: 14px;">
+            <button type="button" class="btn btn-secondary seed-btn" data-count="25000" data-drop="false">
+              Seed 25k (Quick)
+            </button>
+            <button type="button" class="btn btn-primary seed-btn" data-count="250000" data-drop="false">
+              Seed 250k (Full Scale)
+            </button>
+            <button type="button" class="btn btn-secondary seed-btn" data-count="25000" data-drop="true">
+              Drop &amp; Reseed 25k
+            </button>
+            <button type="button" class="btn btn-amber seed-btn" data-count="250000" data-drop="true">
+              Drop &amp; Reseed 250k
+            </button>
+          </div>
+          <div id="seed-result-box" class="result-banner" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: RECORDED BENCHMARK RESULTS -->
+    <section id="panel-results" role="tabpanel" aria-labelledby="tab-btn-results" class="tab-panel" hidden>
+      <div class="panel-inner">
+        <div class="card" id="recorded-runs-card">
+          <div class="card-header">
+            <div>
+              <h2>Recorded Benchmark Runs (M30 &rarr; M40 &rarr; M50)</h2>
+              <p class="card-desc">Saved automatically to <code>demo/benchmark_results.json</code> after every completed or stopped burst run so you can compare tiers side-by-side and copy straight into your slides.</p>
+            </div>
+            <div class="button-row">
+              <button type="button" id="btn-refresh-runs" class="btn btn-secondary btn-sm">Refresh</button>
+              <button type="button" id="btn-copy-runs-md" class="btn btn-primary btn-sm">Copy Slide Table</button>
+              <button type="button" id="btn-download-runs-csv" class="btn btn-secondary btn-sm">Download CSV</button>
+              <button type="button" id="btn-clear-runs" class="btn btn-secondary btn-sm">Clear All</button>
+            </div>
+          </div>
+          <div id="runs-copy-status" class="result-banner" hidden></div>
+          <div class="table-wrapper">
+            <table id="tbl-recorded-runs">
+              <thead>
+                <tr>
+                  <th scope="col">Time</th>
+                  <th scope="col">Cluster</th>
+                  <th scope="col">Test Type</th>
+                  <th scope="col">Duration</th>
+                  <th scope="col">Avg w/s (Writes)</th>
+                  <th scope="col">Est. DB List p95</th>
+                  <th scope="col">Est. DB Detail p95</th>
+                  <th scope="col">Raw p95 / RTT</th>
+                  <th scope="col">Errors</th>
+                  <th scope="col">DB SLA</th>
+                  <th scope="col"></th>
+                </tr>
+              </thead>
+              <tbody id="tbody-recorded-runs">
+                <tr><td colspan="11" class="muted">No runs recorded yet — run a burst test on Tab 2 to log your M30 / M40 / M50 results.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 6: SIZING & LAB RECAP -->
+    <section id="panel-recap" role="tabpanel" aria-labelledby="tab-btn-recap" class="tab-panel" hidden>
+      <div class="panel-inner">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>1. Lab Benchmark Recap (Atlas M30 vs. M40)</h2>
+              <p class="card-desc">Summary of 11 live Atlas runs (~3.1M writes with <code>w: "majority"</code>, 15% Kafka replays, and <strong>0 errors</strong>).</p>
+            </div>
+            <span class="pill pill-green">0 Errors Across All Runs</span>
+          </div>
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Cluster Tier</th>
+                  <th scope="col">Workload</th>
+                  <th scope="col">Throughput Achieved</th>
+                  <th scope="col">300k Duration (1M Est.)</th>
+                  <th scope="col">Est. DB List p95</th>
+                  <th scope="col">Takeaway</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Atlas M30</strong><br><small class="muted">2 vCPU &bull; 8 GB RAM</small></td>
+                  <td>Paced Wave (2k w/s)</td>
+                  <td><strong>1,949 w/s</strong></td>
+                  <td>~154s <small class="muted">(~8.5 min)</small></td>
+                  <td><strong style="color:var(--green)">31.4 ms</strong></td>
+                  <td>Effortless reads (&lt;35 ms) for steady/paced pushes</td>
+                </tr>
+                <tr>
+                  <td><strong>Atlas M30</strong><br><small class="muted">2 vCPU &bull; 8 GB RAM</small></td>
+                  <td>Urgent Stress (5k w/s)</td>
+                  <td><strong>4,839–4,876 w/s</strong></td>
+                  <td>61.5–62.0s <small class="muted">(~3.4 min)</small></td>
+                  <td><strong style="color:var(--green)">103.5 ms</strong></td>
+                  <td>Passes 300k/min burst cleanly under 200 ms SLA</td>
+                </tr>
+                <tr>
+                  <td><strong>Atlas M30</strong><br><small class="muted">2 vCPU &bull; 8 GB RAM</small></td>
+                  <td>Database Limit (12k target)</td>
+                  <td><strong>5,068–5,361 w/s</strong></td>
+                  <td>56.0–59.2s <small class="muted">(~3.1 min)</small></td>
+                  <td><strong style="color:var(--green)">93–136 ms</strong></td>
+                  <td>M30 write ceiling (~5.3k w/s)</td>
+                </tr>
+                <tr>
+                  <td><strong>Atlas M40</strong><br><small class="muted">4 vCPU &bull; 16 GB RAM</small></td>
+                  <td>Urgent Stress (5k w/s)</td>
+                  <td><strong>4,896 w/s</strong></td>
+                  <td>61.3s <small class="muted">(~3.4 min)</small></td>
+                  <td><strong style="color:var(--green)">108.1 ms</strong></td>
+                  <td>2&times; RAM &amp; vCPU headroom</td>
+                </tr>
+                <tr>
+                  <td><strong>Atlas M40</strong><br><small class="muted">4 vCPU &bull; 16 GB RAM</small></td>
+                  <td>Database Limit (12k target)</td>
+                  <td><strong>11,459 w/s</strong></td>
+                  <td><strong>26.2s</strong> <small class="muted">(~87 sec)</small></td>
+                  <td><strong style="color:var(--green)">155.2 ms</strong></td>
+                  <td>&gt;2&times; M30 speed; 1M writes in ~90s with 0 errors</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="card-desc" style="margin-top:10px;"><strong>Note:</strong> Laptop-to-Atlas tests carry ~55 ms WAN RTT + home upload jitter; running the official joint test from in-region AWS EC2 drops Detail p95 to true single-digit ms.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>2. Largest Cluster (Region 1 &bull; 20.8% Share) — 6-Month &amp; 1-Year Projection</h2>
+              <p class="card-desc">Based on <strong>~4.75 campaigns/user/month (~57/year)</strong> at <strong>~788 B</strong> avg BSON size. After month 12, 1-year TTL caps total growth.</p>
+            </div>
+          </div>
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Scenario (Region 1)</th>
+                  <th scope="col">Timeline</th>
+                  <th scope="col">Total Docs</th>
+                  <th scope="col">Raw Data (@ 788 B)</th>
+                  <th scope="col">Disk (~2.5&times; Comp.)</th>
+                  <th scope="col">Active Indexes in RAM</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Baseline (~2.1M active)</strong><br><small class="muted">20.8% of 10M global Spark</small></td>
+                  <td>6 Months (~28.5/user)</td>
+                  <td><strong>~59M docs</strong></td>
+                  <td>~46.5 GB</td>
+                  <td>~19 GB</td>
+                  <td>~2.0–2.5 GB</td>
+                </tr>
+                <tr>
+                  <td><strong>Baseline (~2.1M active)</strong><br><small class="muted">20.8% of 10M global Spark</small></td>
+                  <td><strong>1 Year (TTL cap, ~57/user)</strong></td>
+                  <td><strong>~119M docs</strong></td>
+                  <td>~93.5 GB</td>
+                  <td>~37 GB</td>
+                  <td><strong>~4.0–5.0 GB</strong></td>
+                </tr>
+                <tr>
+                  <td><strong>High-End (~5M active)</strong><br><small class="muted">If Spark adoption is higher</small></td>
+                  <td>6 Months (~28.5/user)</td>
+                  <td><strong>~143M docs</strong></td>
+                  <td>~112 GB</td>
+                  <td>~45 GB</td>
+                  <td>~5.0–6.0 GB</td>
+                </tr>
+                <tr>
+                  <td><strong>High-End (~5M active)</strong><br><small class="muted">If Spark adoption is higher</small></td>
+                  <td><strong>1 Year (TTL cap, ~57/user)</strong></td>
+                  <td><strong>~285M docs</strong></td>
+                  <td>~225 GB</td>
+                  <td>~90 GB</td>
+                  <td><strong>~10–12 GB</strong></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>3. Practical Sizing Path: Start Lean on M30 &rarr; Step Up to M40 Over Time</h2>
+              <p class="card-desc">Keep all active indexes + hot working set in RAM with zero sharding complexity.</p>
+            </div>
+          </div>
+          <div class="scope-grid">
+            <article class="scope-card">
+              <span class="scope-step">DAY 1 &middot; LAUNCH</span>
+              <h3>Start Lean on M30 (8 GB RAM / ~4 GB Cache)</h3>
+              <p>At launch (30–60d backfill, ~5 docs/user), indexes and hot docs easily fit in M30 RAM, and M30 already handles up to <strong>~5k w/s</strong> bursts.</p>
+            </article>
+            <article class="scope-card">
+              <span class="scope-step">MONTHS 6–12 &middot; TOP REGIONS</span>
+              <h3>Step Up to M40 (16 GB RAM / ~8 GB Cache)</h3>
+              <p>As 1-year history builds (~119M docs in Region 1 baseline, ~4–5 GB indexes), scale top cells vertically to <strong>M40</strong> with zero downtime to keep all indexes + hot reads in RAM.</p>
+            </article>
+            <article class="scope-card">
+              <span class="scope-step">SMALLER REGIONS (6–13)</span>
+              <h3>Stay on M30 Year-Round</h3>
+              <p>Regions with &le;8% share hold &le;45M docs at 1 year (~1.5 GB indexes) — M30 keeps the hot working set and indexes in RAM even at full 1-year retention.</p>
+            </article>
+            <article class="scope-card">
+              <span class="scope-step">HIGH-END SAFETY VALVE</span>
+              <h3>M50 Only If Region 1 Hits ~5M Active</h3>
+              <p>If Region 1 reaches ~285M docs (~10–12 GB indexes), a rolling vertical upgrade to <strong>M50 (32 GB RAM)</strong> keeps everything in RAM — still no sharding needed.</p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js?v=14"></script>
+</body>
+</html>

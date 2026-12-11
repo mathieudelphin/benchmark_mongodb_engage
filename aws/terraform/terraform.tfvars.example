@@ -1,0 +1,9 @@
+# Copy to terraform.tfvars and set your own public IP /32 before running launch.sh
+aws_region    = "eu-west-1"
+instance_type = "c6i.2xlarge"
+allowed_cidr  = "203.0.113.10/32"
+key_name      = ""
+enable_ssh    = true
+vpc_id        = ""
+subnet_id     = ""
+project_name  = "nexthink-engage-demo"

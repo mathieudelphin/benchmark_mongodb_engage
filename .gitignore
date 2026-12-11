@@ -1,0 +1,25 @@
+# Python virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+
+# Local secrets & runtime state
+.env
+.local_mongo/
+.demo.pid
+.demo.log
+benchmark_results.json
+
+# Terraform state & secret variable files
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+
+# OS artifacts
+.DS_Store

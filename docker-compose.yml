@@ -1,0 +1,53 @@
+services:
+  mongodb:
+    image: mongodb/mongodb-community-server:8.0
+    container_name: nexthink-engage-mongodb
+    command:
+      - --replSet
+      - rs0
+      - --bind_ip_all
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - |
+          mongosh --quiet --eval '
+            try {
+              const hello = db.hello();
+              if (hello.isWritablePrimary) { quit(0); }
+            } catch (e) {}
+            try {
+              rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:27017"}]});
+            } catch (e) {
+              if (e.codeName !== "AlreadyInitialized") { quit(1); }
+            }
+            const status = db.hello();
+            quit(status.isWritablePrimary ? 0 : 1);
+          '
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  demo-app:
+    build: .
+    container_name: nexthink-engage-demo-app
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MONGODB_URI: mongodb://mongodb:27017/?directConnection=true
+      DEMO_DB: ${DEMO_DB:-engage_campaigns_demo}
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+volumes:
+  mongodb_data:
